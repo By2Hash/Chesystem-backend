@@ -1,40 +1,18 @@
 // ---------------------------------------------------------------------------
-// Conexión a Neon Postgres.
+// Conexión a Neon Postgres (adaptado para Cloudflare Workers + Node.js).
 // Este archivo NUNCA debe importarse desde el frontend: contiene credenciales.
 // ---------------------------------------------------------------------------
-import pg from 'pg'
+import { Pool } from '@neondatabase/serverless'
 import { env } from './env.js'
-
-const { Pool } = pg
 
 if (!env.databaseUrl) {
   console.warn(
-    '[db] Falta DATABASE_URL. Copiá backend/.env.example a backend/.env y pegá tu connection string de Neon.',
+    '[db] Falta DATABASE_URL. Configurala en .env (local) o en Variables and Secrets de Cloudflare.',
   )
 }
 
-/**
- * Neon siempre pide TLS, pero `sslmode=require` en la URL hace que `pg` emita
- * un aviso de deprecación. Se quita el parámetro y el TLS se configura abajo,
- * que es exactamente lo mismo que ya venía haciendo.
- */
-function stripSslMode(raw) {
-  if (!raw) return raw
-  try {
-    const url = new URL(raw)
-    url.searchParams.delete('sslmode')
-    return url.toString()
-  } catch {
-    return raw
-  }
-}
-
-const wantsTls = Boolean(env.databaseUrl?.includes('sslmode=require'))
-
 export const pool = new Pool({
-  connectionString: stripSslMode(env.databaseUrl),
-  // Neon exige TLS. `rejectUnauthorized: false` evita problemas con el CA de Neon.
-  ssl: wantsTls ? { rejectUnauthorized: false } : undefined,
+  connectionString: env.databaseUrl,
   max: 5,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,
