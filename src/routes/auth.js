@@ -126,7 +126,7 @@ router.post('/setup', setupLimiter, async (req, res) => {
     )
     await client.query('commit')
 
-    res.status(201).json({ token: signToken(usuario), usuario: publicUser(usuario) })
+    res.status(201).json({ token: await signToken(usuario), usuario: publicUser(usuario) })
   } catch (error) {
     await client.query('rollback').catch(() => {})
     throw error
@@ -166,7 +166,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     [usuario.id_usuario, usuario.nombre, usuario.rol, usuario.id_sucursal_defecto],
   )
 
-  res.json({ token: signToken(usuario), usuario: publicUser(usuario) })
+  res.json({ token: await signToken(usuario), usuario: publicUser(usuario) })
 })
 
 router.get('/yo', requireAuth, async (req, res) => {

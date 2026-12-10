@@ -25,7 +25,7 @@ export async function requireAuth(req, res, next) {
 
   let payload
   try {
-    payload = readToken(token)
+    payload = await readToken(token)
   } catch {
     return next(unauthorized('La sesión venció. Volvé a iniciar sesión.'))
   }

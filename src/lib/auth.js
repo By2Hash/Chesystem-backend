@@ -1,8 +1,7 @@
 // ---------------------------------------------------------------------------
-// Contraseñas (bcrypt) y sesiones (JWT).
+// Contraseñas (bcrypt) y sesiones (JWT HS256 nativo con Web Crypto API).
 // ---------------------------------------------------------------------------
 import bcrypt from 'bcryptjs'
-import jwt from 'jsonwebtoken'
 
 import { env } from '../env.js'
 import { query } from '../db.js'
@@ -32,16 +31,92 @@ export async function verifyPassword(password, hash) {
   }
 }
 
-export function signToken(usuario) {
-  return jwt.sign(
-    { sub: usuario.id_usuario, rol: usuario.rol },
-    env.jwtSecret,
-    { expiresIn: env.jwtExpiresIn, algorithm: 'HS256' },
+// ---------------------------------------------------------------------------
+// Helpers JWT HS256 nativos (100% compatibles con Cloudflare Workers)
+// ---------------------------------------------------------------------------
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+
+function base64UrlEncode(input) {
+  const bytes = typeof input === 'string' ? encoder.encode(input) : new Uint8Array(input)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function base64UrlDecodeToBytes(str) {
+  const base64 = str.replace(/-/g, '+').replace(/_/g, '/')
+  const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
+  const binary = atob(padded)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return bytes
+}
+
+function parseExpiresInSeconds(expiresIn) {
+  if (typeof expiresIn === 'number') return expiresIn
+  const match = String(expiresIn ?? '7d').trim().match(/^(\d+)([smhd])$/i)
+  if (!match) return 7 * 24 * 60 * 60
+  const amount = Number(match[1])
+  const unit = match[2].toLowerCase()
+  const multipliers = { s: 1, m: 60, h: 3600, d: 86400 }
+  return amount * multipliers[unit]
+}
+
+async function getHmacKey(secret) {
+  if (!secret || typeof secret !== 'string') {
+    throw new Error('JWT_SECRET no está definido o es inválido.')
+  }
+  return crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify'],
   )
 }
 
-export function readToken(token) {
-  return jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] })
+export async function signToken(usuario) {
+  const now = Math.floor(Date.now() / 1000)
+  const exp = now + parseExpiresInSeconds(env.jwtExpiresIn)
+
+  const headerPart = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
+  const payloadPart = base64UrlEncode(
+    JSON.stringify({ sub: usuario.id_usuario, rol: usuario.rol, iat: now, exp }),
+  )
+  const data = `${headerPart}.${payloadPart}`
+
+  const key = await getHmacKey(env.jwtSecret)
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(data))
+
+  return `${data}.${base64UrlEncode(signature)}`
+}
+
+export async function readToken(token) {
+  const parts = String(token ?? '').split('.')
+  if (parts.length !== 3) throw new Error('Token JWT malformado')
+
+  const [headerPart, payloadPart, signaturePart] = parts
+  const data = `${headerPart}.${payloadPart}`
+
+  const key = await getHmacKey(env.jwtSecret)
+  const signatureBytes = base64UrlDecodeToBytes(signaturePart)
+  const valid = await crypto.subtle.verify('HMAC', key, signatureBytes, encoder.encode(data))
+  if (!valid) throw new Error('Firma JWT inválida')
+
+  const payload = JSON.parse(decoder.decode(base64UrlDecodeToBytes(payloadPart)))
+  const now = Math.floor(Date.now() / 1000)
+  if (payload.exp && now >= payload.exp) {
+    const err = new Error('Token expirado')
+    err.name = 'TokenExpiredError'
+    throw err
+  }
+
+  return payload
 }
 
 /** Fila de `usuarios` → forma que viaja al frontend (sin el hash, nunca). */
