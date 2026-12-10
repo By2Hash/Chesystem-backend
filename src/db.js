@@ -44,6 +44,9 @@ export const pool = {
 
 /** Comprueba la conexión y devuelve la hora del servidor. */
 export async function ping() {
+  if (!env.databaseUrl) {
+    throw new Error('DATABASE_URL está vacía en process.env')
+  }
   const { rows } = await query('select now() as ahora, version() as version')
   return rows[0]
 }
