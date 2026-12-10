@@ -1,4 +1,4 @@
-import { httpsServerHandler } from 'cloudflare:node'
+import { httpServerHandler } from 'cloudflare:node'
 import { createApp } from './app.js'
 
 const app = createApp()
