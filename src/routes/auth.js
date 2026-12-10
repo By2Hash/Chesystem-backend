@@ -8,7 +8,6 @@
 //   POST /api/auth/password   → cambiar la propia contraseña
 // ---------------------------------------------------------------------------
 import { Router } from 'express'
-import rateLimit from 'express-rate-limit'
 
 import { pool, query } from '../db.js'
 import {
@@ -23,23 +22,6 @@ import { badRequest } from '../lib/roles.js'
 import { requireAuth } from '../middleware/auth.js'
 
 const router = Router()
-
-// Frena ataques de fuerza bruta: 10 intentos fallidos cada 15 minutos por IP.
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  skipSuccessfulRequests: true,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  message: {
-    error: {
-      code: 'too_many_attempts',
-      message: 'Demasiados intentos fallidos. Esperá unos minutos y probá de nuevo.',
-    },
-  },
-})
-
-const setupLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false })
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -59,7 +41,7 @@ router.get('/estado', async (req, res) => {
   res.json({ configurado: await isConfigured() })
 })
 
-router.post('/setup', setupLimiter, async (req, res) => {
+router.post('/setup', async (req, res) => {
   const sucursales = Array.isArray(req.body?.sucursales) ? req.body.sucursales : []
   const admin = req.body?.admin ?? {}
 
@@ -135,7 +117,7 @@ router.post('/setup', setupLimiter, async (req, res) => {
   }
 })
 
-router.post('/login', loginLimiter, async (req, res) => {
+router.post('/login', async (req, res) => {
   const email = cleanEmail(req.body?.email)
   const password = String(req.body?.password ?? '')
   if (!email || !password) throw badRequest('Ingresá tu correo y tu contraseña.')
