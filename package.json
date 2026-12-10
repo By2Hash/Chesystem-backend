@@ -1,0 +1,25 @@
+{
+  "name": "@chesystem/backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "API Express + Neon Postgres de CheSystem",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "db:ping": "node src/ping.js",
+    "db:schema": "node src/apply-schema.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^17.2.3",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.16.3"
+  }
+}
