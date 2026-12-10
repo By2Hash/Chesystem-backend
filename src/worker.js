@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { httpServerHandler } from 'cloudflare:node'
 
 let handler
@@ -15,9 +16,9 @@ export default {
 
       if (!handler) {
         const { createApp } = await import('./app.js')
-        const app = createApp()
-        app.listen(0)
-        handler = httpServerHandler(app)
+        const server = createServer(createApp())
+        server.listen(0)
+        handler = httpServerHandler(server)
       }
 
       return await handler.fetch(request, env, ctx)
