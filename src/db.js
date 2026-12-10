@@ -1,29 +1,46 @@
 // ---------------------------------------------------------------------------
-// Conexión a Neon Postgres (adaptado para Cloudflare Workers + Node.js).
+// Conexión a Neon Postgres vía HTTP stateless (ideal para Cloudflare Workers).
 // Este archivo NUNCA debe importarse desde el frontend: contiene credenciales.
 // ---------------------------------------------------------------------------
-import { Pool } from '@neondatabase/serverless'
+import { neon } from '@neondatabase/serverless'
 import { env } from './env.js'
 
 if (!env.databaseUrl) {
   console.warn(
-    '[db] Falta DATABASE_URL. Configurala en .env (local) o en Variables and Secrets de Cloudflare.',
+    '[db] Falta DATABASE_URL. Configurala en Variables and Secrets de Cloudflare.',
   )
 }
 
-export const pool = new Pool({
-  connectionString: env.databaseUrl,
-  max: 5,
-  idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 10_000,
-})
+function getSql() {
+  if (!env.databaseUrl) {
+    throw new Error('DATABASE_URL no está configurada')
+  }
+  return neon(env.databaseUrl, { fullResults: true })
+}
 
-pool.on('error', (error) => {
-  console.error('[db] Error inesperado en el pool de conexiones', error)
-})
+/**
+ * Ejecuta una consulta parametrizada devolviendo un objeto compatible con `pg`
+ * (`{ rows, rowCount, ... }`).
+ */
+export async function query(text, params = []) {
+  const sql = getSql()
+  return await sql.query(text, params)
+}
 
-/** Ejecuta una consulta parametrizada. */
-export const query = (text, params) => pool.query(text, params)
+/**
+ * Objeto `pool` de compatibilidad por si alguna ruta llama a `pool.query(...)`
+ * o `pool.connect()`.
+ */
+export const pool = {
+  query: (text, params = []) => query(text, params),
+  async connect() {
+    return {
+      query: (text, params = []) => query(text, params),
+      release() {},
+    }
+  },
+  async end() {},
+}
 
 /** Comprueba la conexión y devuelve la hora del servidor. */
 export async function ping() {
@@ -31,7 +48,5 @@ export async function ping() {
   return rows[0]
 }
 
-/** Cierra el pool (útil para scripts de una sola ejecución y al apagar el server). */
-export async function close() {
-  await pool.end()
-}
+/** Cierra el pool (no-op en modo HTTP stateless). */
+export async function close() {}
