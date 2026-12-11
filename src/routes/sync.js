@@ -73,16 +73,18 @@ router.post('/push', async (req, res) => {
   if (operaciones.length > MAX_OPS) throw badRequest(`Máximo ${MAX_OPS} operaciones por envío.`)
 
   const resultados = []
-  for (const op of operaciones) {
-    const id = String(op?.idSincronizacion ?? '')
-    if (!UUID_RE.test(id)) {
-      resultados.push({ id, estado: 'rechazada', error: 'Operación sin id válido.' })
-      continue
-    }
+  // Una sola conexión para todo el envío (en Workers, abrir una por
+  // operación sería lento y gastaría subpedidos); cada operación igual va en
+  // su propia transacción.
+  const client = await pool.connect()
+  try {
+    for (const op of operaciones) {
+      const id = String(op?.idSincronizacion ?? '')
+      if (!UUID_RE.test(id)) {
+        resultados.push({ id, estado: 'rechazada', error: 'Operación sin id válido.' })
+        continue
+      }
 
-    const handler = handlerFor(op.entidad, op.operacion)
-    const client = await pool.connect()
-    try {
       // ¿Ya se procesó? (reintento después de un corte)
       const { rows: seen } = await client.query(
         'select sincronizado, error from sincronizacion where id_sincronizacion = $1',
@@ -97,6 +99,7 @@ router.post('/push', async (req, res) => {
         continue
       }
 
+      const handler = handlerFor(op.entidad, op.operacion)
       if (!handler) {
         const error = `Operación desconocida: ${op.entidad}/${op.operacion}`
         await record(client, op, id, req.user.id, false, error)
@@ -115,12 +118,12 @@ router.post('/push', async (req, res) => {
         await client.query('rollback')
         if (!isPermanent(error)) throw error
         const message = friendly(error)
-        await record(client, op, id, req.user.id, false, message)
+        await record(client, op, id, actor.id, false, message)
         resultados.push({ id, estado: 'rechazada', error: message })
       }
-    } finally {
-      client.release()
     }
+  } finally {
+    client.release()
   }
 
   res.json({ resultados })

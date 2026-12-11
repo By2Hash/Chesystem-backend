@@ -129,6 +129,21 @@ describe('autenticación y configuración inicial', () => {
   })
 })
 
+describe('límite de intentos', () => {
+  test('más de 10 intentos por minuto para un correo → 429', async () => {
+    const body = { email: 'objetivo@x.com', password: 'no-es-esta' }
+    const statuses = []
+    for (let i = 0; i < 11; i += 1) {
+      statuses.push((await api('/api/auth/login', { method: 'POST', body })).status)
+    }
+    assert.deepEqual(statuses.slice(0, 10), Array(10).fill(401))
+    assert.equal(statuses[10], 429)
+    // Otro correo no se ve afectado.
+    const other = await api('/api/auth/login', { method: 'POST', body: { email: 'otro@x.com', password: 'x' } })
+    assert.equal(other.status, 401)
+  })
+})
+
 describe('usuarios y roles', () => {
   test('el dueño crea empleados (uno por sucursal)', async () => {
     const create = (data) => api('/api/usuarios', { token: S.owner, method: 'POST', body: data })

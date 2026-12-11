@@ -6,7 +6,7 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { query, close } from './db.js'
+import { pool, query, close } from './db.js'
 
 if (!process.argv.includes('--si')) {
   console.log('Este script crea/actualiza tablas en tu base de Neon.')
@@ -18,7 +18,13 @@ const here = dirname(fileURLToPath(import.meta.url))
 
 try {
   const sql = await readFile(join(here, '..', 'db', 'schema.sql'), 'utf8')
-  await query(sql)
+  // Varios comandos en un solo texto: necesitan una sesión (no van por HTTP).
+  const client = await pool.connect()
+  try {
+    await client.query(sql)
+  } finally {
+    client.release()
+  }
   console.log('✅ Esquema aplicado correctamente')
 
   const { rows } = await query(`
