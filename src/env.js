@@ -11,6 +11,10 @@ try {
   // En Cloudflare Workers no existe sistema de archivos local para .env
 }
 
+// Sin JWT_SECRET en desarrollo se usa una clave temporal, pero LA MISMA en
+// todo el proceso (si cambiara en cada lectura, ningún token sería válido).
+let devSecret = null
+
 function cleanEnv(value) {
   if (typeof value !== 'string') return value
   return value.trim().replace(/^['"]|['"]$/g, '')
@@ -41,7 +45,11 @@ export const env = {
     if (this.isProd) {
       throw new Error('Falta JWT_SECRET (mínimo 32 caracteres) en las variables de entorno.')
     }
-    return randomBytes(48).toString('hex')
+    if (!devSecret) {
+      devSecret = randomBytes(48).toString('hex')
+      console.warn('[env] JWT_SECRET no está definido: se usa uno temporal de desarrollo.')
+    }
+    return devSecret
   },
   get jwtExpiresIn() {
     return cleanEnv(process.env.JWT_EXPIRES_IN) ?? '7d'

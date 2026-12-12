@@ -20,8 +20,39 @@ import {
 } from '../lib/auth.js'
 import { badRequest } from '../lib/roles.js'
 import { requireAuth } from '../middleware/auth.js'
+import { attemptsLimiter } from '../middleware/rate-limit.js'
 
 const router = Router()
+
+// Frena a quien prueba contraseñas: 10 intentos por minuto para cada correo.
+const loginLimiter = attemptsLimiter({
+  binding: 'LOGIN_LIMITER',
+  limit: 10,
+  periodMs: 60_000,
+  keyOf: (req) => {
+    const email = String(req.body?.email ?? '').trim().toLowerCase()
+    return email ? `login:${email}` : ''
+  },
+  message: 'Demasiados intentos. Esperá un minuto y probá de nuevo.',
+})
+
+// La configuración inicial se hace una sola vez: muy pocos intentos.
+const setupLimiter = attemptsLimiter({
+  binding: 'SETUP_LIMITER',
+  limit: 5,
+  periodMs: 60_000,
+  keyOf: () => 'setup',
+  message: 'Demasiados intentos. Esperá un minuto y probá de nuevo.',
+})
+
+// Cambio de contraseña: mismo criterio que el login, por usuario.
+const passwordLimiter = attemptsLimiter({
+  binding: 'LOGIN_LIMITER',
+  limit: 10,
+  periodMs: 60_000,
+  keyOf: (req) => (req.user ? `password:${req.user.id}` : ''),
+  message: 'Demasiados intentos. Esperá un minuto y probá de nuevo.',
+})
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -41,7 +72,7 @@ router.get('/estado', async (req, res) => {
   res.json({ configurado: await isConfigured() })
 })
 
-router.post('/setup', async (req, res) => {
+router.post('/setup', setupLimiter, async (req, res) => {
   const sucursales = Array.isArray(req.body?.sucursales) ? req.body.sucursales : []
   const admin = req.body?.admin ?? {}
 
@@ -117,7 +148,7 @@ router.post('/setup', async (req, res) => {
   }
 })
 
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   const email = cleanEmail(req.body?.email)
   const password = String(req.body?.password ?? '')
   if (!email || !password) throw badRequest('Ingresá tu correo y tu contraseña.')
@@ -155,7 +186,7 @@ router.get('/yo', requireAuth, async (req, res) => {
   res.json({ usuario: publicUser(await findUserById(req.user.id)) })
 })
 
-router.post('/password', requireAuth, async (req, res) => {
+router.post('/password', requireAuth, passwordLimiter, async (req, res) => {
   const actual = String(req.body?.actual ?? '')
   const nueva = String(req.body?.nueva ?? '')
   const passwordError = validatePassword(nueva)
